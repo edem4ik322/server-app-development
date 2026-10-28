@@ -1,0 +1,15 @@
+.git
+.gitignore
+.env
+.env.local
+node_modules/
+dist/
+build/
+bin/
+__pycache__/
+.idea/
+.vscode/
+README.md
+ARCHITECTURE.md
+openapi.yaml
+diagrams/
