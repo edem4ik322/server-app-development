@@ -13,3 +13,5 @@ README.md
 ARCHITECTURE.md
 openapi.yaml
 diagrams/
+migrations/
+docker-compose.yml

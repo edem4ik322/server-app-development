@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS reorder_alerts;
+DROP TABLE IF EXISTS stock_transactions;
+DROP TABLE IF EXISTS stock_items;
+DROP TABLE IF EXISTS products;
+DROP TABLE IF EXISTS categories;
+DROP TABLE IF EXISTS warehouses;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS roles;
+

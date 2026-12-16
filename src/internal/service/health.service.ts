@@ -2,7 +2,8 @@ import { AppConfig } from '../config/config';
 import { IHealthRepository } from '../repository/health.repository';
 
 export interface HealthStatus {
-  status: 'pass' | 'fail';
+  status: 'ok' | 'unavailable';
+  db: 'up' | 'down';
   app_name: string;
   version: string;
   environment: string;
@@ -25,7 +26,8 @@ export class HealthService implements IHealthService {
     const isDbReady = await this.healthRepo.checkConnection();
 
     return {
-      status: isDbReady ? 'pass' : 'fail',
+      status: isDbReady ? 'ok' : 'unavailable',
+      db: isDbReady ? 'up' : 'down',
       app_name: this.config.appName,
       version: this.config.appVersion,
       environment: this.config.appEnv,

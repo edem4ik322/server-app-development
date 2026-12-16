@@ -1,264 +1,112 @@
-# Лабораторная работа №4: Контейнеризация серверного приложения с использованием Docker и написание оптимального Dockerfile
+# Лабораторная работа №5: Интеграция серверного приложения с СУБД PostgreSQL, миграции схемы базы данных и оркестрация сервисов с помощью Docker Compose
 
 **Дисциплина:** Разработка серверных приложений  
 **Вариант №12:** Система учета складских запасов (*WMS / Inventory Management*)  
 **Студент:** Рустемов Эдем  
-**Стек:** Node.js, TypeScript, Express, Docker, Alpine Linux  
+**Стек:** Node.js, TypeScript, Express, PostgreSQL 16, `pg` (Pool), `golang-migrate`, Docker Compose  
 
 ---
 
 ## 📌 Цель работы
 
-Изучить концепцию контейнеризации с помощью Docker, научиться упаковывать серверное приложение, зависимости и конфигурацию в изолированный контейнер с использованием многоэтапной сборки (*Multi-stage builds*), минимизировать размер итогового образа и управлять полным жизненным циклом контейнеров.
-
----
-
-## 🏗 Архитектура контейнеризации (Multi-Stage Build)
-
-В проекте реализована **многоэтапная сборка** (*Multi-stage build*), разделенная на два изолированных этапа:
-
-1. **Этап сборки (`builder`)**:
-   * Базовый образ: `node:20-alpine`
-   * Назначение: компиляция исходного кода TypeScript в чистый JavaScript (`dist/`).
-   * Устанавливаются все зависимости (включая компилятор `tsc`, типы `@types/*` и утилиты).
-   * Исходный код и инструменты сборки изолируются и не попадают в релиз.
-
-2. **Финальный production-образ (`runner`)**:
-   * Базовый образ: `node:20-alpine` (минимальный вес ~180 МБ вместо ~1 ГБ).
-   * Копируются **только** скомпилированные JS-файлы из папки `dist/` этапа `builder`.
-   * Устанавливаются **только production-зависимости** (`npm ci --omit=dev`), очищается кэш npm.
-   * Безопасность: запуск от имени непривилегированного пользователя `node` (non-root).
-
-```
-+-----------------------------------------------------------+
-|                   Этап 1: Builder                         |
-|  node:20-alpine + package.json + devDependencies (tsc)    |
-|  -> Копирование src/ -> Компиляция npm run build -> dist/ |
-+-----------------------------+-----------------------------+
-                              | COPY --from=builder /app/dist
-                              v
-+-----------------------------------------------------------+
-|                   Этап 2: Production                      |
-|  node:20-alpine (чистый образ)                            |
-|  + только production dependencies (npm ci --omit=dev)     |
-|  + скомпилированный /dist                                 |
-|  + USER node (безопасность)                               |
-|  -> CMD ["node", "dist/cmd/main.js"]                      |
-+-----------------------------------------------------------+
-```
+Подключить серверное приложение к реляционной СУБД PostgreSQL через пул соединений с повторными попытками подключения, перевести ERD-схему предметной области (3NF) в версионируемые SQL-миграции и организовать совместный запуск приложения, базы данных и мигратора через Docker Compose.
 
 ---
 
 ## 📂 Структура проекта
 
 ```text
-4/
-├── cmd/                          # Точка входа в приложение
-│   └── main.ts                   # Bootstrap: инициализация слоев и запуск сервера
-├── internal/                     # Внутренний код серверного приложения
-│   ├── config/                   # Загрузка конфигурации окружения (.env / ENV)
-│   ├── controller/               # Transport Layer (обработка HTTP-запросов)
-│   ├── service/                  # Business Logic Layer (бизнес-логика)
-│   └── repository/               # Data Access Layer (доступ к данным)
-├── diagrams/                     # Архитектурные схемы (C4 Containers, ERD)
-├── .dockerignore                 # Исключение лишних файлов из контекста сборки
-├── Dockerfile                    # Оптимизированный multi-stage манифест сборки
-├── .env.example                  # Шаблон переменных окружения
-├── .gitignore                    # Исключения Git
-├── ARCHITECTURE.md               # Архитектурное описание сервиса
-├── openapi.yaml                  # Спецификация REST API (OpenAPI 3.0.3)
-├── package.json                  # Манифест зависимостей и скрипты
-├── tsconfig.json                 # Конфигурация компилятора TypeScript
-└── README.md                     # Документация и инструкция к лабораторной работе
+5/
+├── migrations/
+│   ├── 000001_init_schema.up.sql      # Создание таблиц, ограничений и индексов (3NF)
+│   └── 000001_init_schema.down.sql    # Откат схемы в обратном порядке зависимостей
+├── src/
+│   ├── cmd/
+│   │   └── main.ts                    # Точка входа, graceful shutdown, /health
+│   └── internal/
+│       ├── config/
+│       │   └── config.ts              # Валидация и загрузка переменных окружения
+│       ├── database/
+│       │   └── postgres.ts            # Пул соединений pg.Pool и retry-логика
+│       ├── controller/
+│       │   └── health.controller.ts   # HTTP 200 (db up) / 503 (db down)
+│       ├── service/
+│       │   └── health.service.ts
+│       └── repository/
+│           └── health.repository.ts   # Проверка SELECT 1 с таймаутом
+├── .env                               # Локальные секреты (не попадает в Git)
+├── .env.example                       # Шаблон переменных окружения для Git
+├── .dockerignore
+├── .gitignore
+├── Dockerfile
+├── docker-compose.yml                 # Оркестрация: db, migrate, app
+├── package.json
+└── tsconfig.json
 ```
 
 ---
 
-## ⚙️ Содержимое конфигурационных файлов Docker
+## 🚀 Запуск и проверка (шаги по методичке)
 
-### 1. `.dockerignore`
-Исключает попадание локальных зависимостей, секретов, логов и документации в контекст сборки Docker (`docker build context`):
-```plaintext
-.git
-.gitignore
-.env
-.env.local
-node_modules/
-dist/
-build/
-bin/
-__pycache__/
-.idea/
-.vscode/
-README.md
-ARCHITECTURE.md
-openapi.yaml
-diagrams/
-```
+> 💡 Перед запуском убедитесь, что запущен **Docker Desktop**.
 
-### 2. `Dockerfile`
-```dockerfile
-# ==========================================
-# Этап 1: Сборка приложения (Builder)
-# ==========================================
-FROM node:20-alpine AS builder
-
-WORKDIR /app
-
-# Копируем файлы описания зависимостей для кэширования слоев
-COPY package*.json ./
-
-# Устанавливаем все зависимости (включая devDependencies для сборки TypeScript)
-RUN npm ci
-
-# Копируем конфигурацию компилятора и исходный код
-COPY tsconfig.json ./
-COPY src ./src
-
-# Компилируем TypeScript в JavaScript (код попадает в папку dist)
-RUN npm run build
-
-# ==========================================
-# Этап 2: Финальный легковесный образ (Production)
-# ==========================================
-FROM node:20-alpine
-
-WORKDIR /app
-
-# Переменные окружения по умолчанию
-ENV NODE_ENV=production \
-    APP_ENV=production \
-    HTTP_PORT=8080
-
-# Копируем файлы зависимостей и устанавливаем только production-пакеты
-COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
-# Копируем скомпилированные артефакты из этапа сборки
-COPY --from=builder /app/dist ./dist
-
-# Безопасность: переключаемся на непривилегированного пользователя node
-USER node
-
-# Документируем порт приложения
-EXPOSE 8080
-
-# Команда запуска скомпилированного приложения
-CMD ["node", "dist/cmd/main.js"]
-```
-
----
-
-## 🚀 Пошаговая инструкция по сборке и запуску
-
-> 💡 Перед выполнением команд убедитесь, что запущен **Docker Desktop** (в трее статус: *Engine running*).
-
-### Шаг 1. Сборка Docker-образа
-Перейдите в корневой каталог лабораторной работы (`4/`) и выполните сборку:
+### 1. Подготовка переменных окружения
+При клонировании проекта создайте `.env` из шаблона:
 ```bash
-docker build -t wms-inventory-api:latest .
+cp .env.example .env
 ```
 
-Проверьте успешность создания образа и его размер:
+### 2. Сборка и запуск всех сервисов
 ```bash
-docker images wms-inventory-api
+docker compose up --build -d
+docker compose ps -a
 ```
+Ожидаемое состояние:
+* `db` — `Up (healthy)`
+* `migrate` — `Exited (0)`
+* `app` — `Up`
 
-### Шаг 2. Запуск контейнера
-Запустите контейнер в фоновом режиме (`-d`), пробросив порт 8080 (`-p 8080:8080`) и передав переменные окружения (`-e`):
+### 3. Проверка логов
 ```bash
-docker run --name wms-inventory-app -d -p 8080:8080 -e HTTP_PORT=8080 -e APP_ENV=production wms-inventory-api:latest
+docker compose logs migrate
+docker compose logs -f app
 ```
 
-Проверьте статус запущенного контейнера:
+### 4. Проверка таблиц и версии миграции в PostgreSQL
 ```bash
-docker ps
+docker compose exec db psql -U wms_user -d wms_db -c "\dt"
+docker compose exec db psql -U wms_user -d wms_db -c "SELECT version, dirty FROM schema_migrations;"
 ```
+Должны отобразиться все 8 таблиц (`roles`, `users`, `warehouses`, `categories`, `products`, `stock_items`, `stock_transactions`, `reorder_alerts`) и `schema_migrations` (`version = 1`, `dirty = f`).
 
-### Шаг 3. Просмотр логов контейнера
+### 5. Проверка `/health` (200 OK и 503 Service Unavailable)
 ```bash
-docker logs wms-inventory-app
-```
-*Ожидаемый вывод:*
-```text
-Server is running on port 8080
+curl -i http://localhost:8080/health
+docker compose stop db
+curl -i http://localhost:8080/health
+docker compose start db
 ```
 
-### Шаг 4. Проверка работоспособности Health Check
-Выполните запрос к эндпоинту `/health` или `/api/v1/health`:
-
-* **Через терминал (curl):**
+### 6. Проверка ограничений целостности (`CHECK`)
 ```bash
-curl -i http://localhost:8080/api/v1/health
+docker compose exec db psql -U wms_user -d wms_db -c "INSERT INTO warehouses (name, address) VALUES ('Main Warehouse', 'Moscow');"
+docker compose exec db psql -U wms_user -d wms_db -c "INSERT INTO categories (name) VALUES ('Tools');"
+docker compose exec db psql -U wms_user -d wms_db -c "INSERT INTO products (sku, name, category_id, min_stock_level) SELECT 'SKU-001', 'Drill', id, -5 FROM categories WHERE name='Tools';"
 ```
+Третий запрос должен завершиться ошибкой нарушения ограничения `CHECK (min_stock_level >= 0)`.
 
-* **Через PowerShell:**
-```powershell
-Invoke-RestMethod -Uri http://localhost:8080/api/v1/health
-```
-
-* **Через браузер:**  
-Откройте [http://localhost:8080/api/v1/health](http://localhost:8080/api/v1/health) или [http://localhost:8080/health](http://localhost:8080/health).
-
-* **Ожидаемый ответ сервера (HTTP 200 OK):**
-```json
-{
-  "status": "pass",
-  "app_name": "WMS Inventory Management API",
-  "version": "1.0.0",
-  "environment": "production"
-}
-```
-
-### Шаг 5. Остановка и удаление контейнера
-Для остановки контейнера:
+### 7. Проверка сохранности данных после удаления контейнеров
 ```bash
-docker stop wms-inventory-app
+docker compose down
+docker compose up -d
+docker compose exec db psql -U wms_user -d wms_db -c "SELECT name FROM warehouses;"
 ```
+Запись `'Main Warehouse'` сохраняется благодаря именованному тому `pgdata`.
 
-Для удаления контейнера:
+### 8. Проверка отката и повторного применения миграций
 ```bash
-docker rm wms-inventory-app
+docker compose run --rm migrate -path=/migrations -database "postgres://wms_user:wms_secret_pass_2026@db:5432/wms_db?sslmode=disable" down 1
+docker compose exec db psql -U wms_user -d wms_db -c "\dt"
+docker compose run --rm migrate -path=/migrations -database "postgres://wms_user:wms_secret_pass_2026@db:5432/wms_db?sslmode=disable" up
 ```
-
----
-
-## 🎓 Ответы на контрольные вопросы для сдачи работы
-
-### 1. В чем главное отличие виртуальной машины от Docker-контейнера?
-* **Виртуальная машина (ВМ)** виртуализирует **аппаратный уровень** (*Hardware Level*). Каждая ВМ запускается под управлением гипервизора (Type 1 или Type 2) и содержит полноценную гостевую операционную систему с собственным ядром, драйверами и системными демонами. Это обеспечивает полную изоляцию, но влечет за собой высокий оверхед по памяти, диску и долгий запуск (минуты).
-* **Docker-контейнер** виртуализирует **уровень операционной системы** (*OS Level*). Все контейнеры работают непосредственно на ядре хостовой ОС, используя механизмы изоляции ядра Linux: **namespaces** (изоляция процессов, сети, файловой системы, пользователей) и **cgroups** (квотирование CPU, RAM, I/O). За счет отсутствия гостевого ядра контейнеры стартуют за доли секунды, весят десятки мегабайт и практически не имеют оверхеда на производительность.
-
-### 2. Зачем нужен файл `.dockerignore` и к каким последствиям может привести его отсутствие?
-* **Назначение:** Файл `.dockerignore` определяет список файлов и директорий, которые Docker CLI **не должен отправлять** демону сборки (`docker daemon`) при передаче контекста сборки (*Build Context*).
-* **Последствия отсутствия:**
-  1. **Утечка секретов:** Файлы `.env`, локальные ключи, токены и приватные сертификаты могут случайно скопироваться командой `COPY . .` внутрь слоев Docker-образа, что сделает их доступными всем, кто имеет доступ к образу.
-  2. **Огромный размер контекста и медленная сборка:** Локальные папки `node_modules/`, `dist/`, `.git/` могут весить сотни мегабайт. При каждой сборке Docker будет передавать их демону, сильно замедляя старт билда.
-  3. **Конфликты платформ и компиляции:** Локальная папка `node_modules` на Windows содержит бинарные сборки для Windows x64. Если скопировать её в образ Linux (Alpine), приложение упадет с ошибкой несовместимости библиотек.
-
-### 3. Что такое многоэтапная сборка (Multi-stage build) и какие преимущества она дает при создании Docker-образов?
-* **Определение:** Multi-stage build — это механизм Docker, позволяющий использовать несколько инструкций `FROM` в одном `Dockerfile`. Каждый этап (`stage`) представляет собой отдельный независимый образ со своим базовым окружением.
-* **Преимущества:**
-  1. **Минимальный размер production-образа:** Все тяжелые инструменты сборки (компилятор TypeScript `tsc`, компиляторы Go/C++, заголовочные файлы, devDependencies) остаются на этапе `builder`. В финальный образ попадают только скомпилированные артефакты (`COPY --from=builder /app/dist ./dist`) и минимальный runtime.
-  2. **Повышенная безопасность (*Attack Surface Reduction*):** В итоговом контейнере отсутствуют исходный код, компиляторы, менеджеры пакетов и dev-библиотеки, что минимизирует количество известных уязвимостей (CVE) и исключает реверс-инжиниринг исходников.
-  3. **Единый воспроизводимый пайплайн:** Нет необходимости собирать проект локально перед запуском `docker build` — весь цикл компиляции и подготовки артефактов гарантированно одинаково выполняется внутри изолированного Docker-контейнера на любой машине и в CI/CD.
-
-### 4. Зачем в инструкциях Dockerfile разделять копирование файлов зависимостей (`go.mod`, `package.json`, `requirements.txt`) и копирование остального исходного кода?
-* **Причина:** Использование механизма **кэширования слоев** Docker (*Docker Layer Caching*).
-* Docker выполняет инструкции Dockerfile последовательно сверху вниз и кэширует результат каждого шага. Если файлы, указанные в команде `COPY`, не изменились с момента прошлой сборки, Docker берет готовый слой из кэша и пропускает последующие `RUN`.
-* Зависимости проекта (`package.json`, `package-lock.json`) меняются редко, а исходный код (`src/`) — постоянно. Разделяя шаги:
-  ```dockerfile
-  COPY package*.json ./
-  RUN npm ci
-  COPY src ./src
-  ```
-  мы добиваемся того, что при изменении любой строчки в коде шаг долгой установки пакетов `RUN npm ci` берется из кэша за 0.1 секунды, вместо повторного скачивания зависимостей из интернета.
-
-### 5. Какая разница между командой `EXPOSE` в Dockerfile и флагом `-p` при выполнении `docker run`?
-* **`EXPOSE <порт>` в Dockerfile:**
-  * Носит **чисто информационный / документационный характер** (*Metadata*).
-  * Служит подсказкой для разработчиков и оркестраторов о том, на каком порту сервис внутри контейнера слушает входящие соединения.
-  * Команда `EXPOSE` **не открывает доступ к порту с хостовой машины** и не меняет сетевые правила хоста.
-* **Флаг `-p <host_port>:<container_port>` в `docker run`:**
-  * Выполняет **реальную публикацию и проброс портов** (*Port Mapping / NAT*).
-  * Настраивает правила маршрутизации (iptables/Windows NAT), связывая указанный порт хоста (`host_port`) с портом внутри контейнера (`container_port`), делая сервис доступным из внешней сети или браузера по адресу `localhost:<host_port>`.
+После `down 1` остается только `schema_migrations`, после `up` все 8 таблиц возвращаются.
