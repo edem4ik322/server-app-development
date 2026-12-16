@@ -1,16 +1,19 @@
 {
   "name": "wms-inventory-api",
   "version": "1.0.0",
-  "description": "WMS Inventory Management API - Лабораторная работа №5 (Вариант №12)",
+  "description": "WMS Inventory Management API - Лабораторная работа №6 (Вариант №12)",
   "main": "dist/cmd/main.js",
   "scripts": {
     "dev": "tsx watch src/cmd/main.ts",
     "build": "tsc",
-    "start": "node dist/cmd/main.js"
+    "start": "node dist/cmd/main.js",
+    "test": "vitest run",
+    "test:integration": "vitest run src/internal/repository/postgres/repo.test.ts"
   },
   "keywords": [
     "clean-architecture",
     "layered-architecture",
+    "repository-pattern",
     "wms",
     "inventory",
     "express",
@@ -30,6 +33,7 @@
     "@types/node": "^22.13.1",
     "@types/pg": "^8.11.10",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
   }
 }

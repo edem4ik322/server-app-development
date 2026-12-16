@@ -1,112 +1,96 @@
-# Лабораторная работа №5: Интеграция серверного приложения с СУБД PostgreSQL, миграции схемы базы данных и оркестрация сервисов с помощью Docker Compose
+# Лабораторная работа №6: Реализация слоя доступа к данным (паттерн Repository)
 
 **Дисциплина:** Разработка серверных приложений  
 **Вариант №12:** Система учета складских запасов (*WMS / Inventory Management*)  
 **Студент:** Рустемов Эдем  
-**Стек:** Node.js, TypeScript, Express, PostgreSQL 16, `pg` (Pool), `golang-migrate`, Docker Compose  
+**Стек:** Node.js, TypeScript, Express, PostgreSQL 16, `pg` (Pool), `golang-migrate`, Docker Compose, Vitest
 
 ---
 
-## 📌 Цель работы
+## Цель работы
 
-Подключить серверное приложение к реляционной СУБД PostgreSQL через пул соединений с повторными попытками подключения, перевести ERD-схему предметной области (3NF) в версионируемые SQL-миграции и организовать совместный запуск приложения, базы данных и мигратора через Docker Compose.
+Освоить паттерн Repository для изоляции кода работы с базой данных от бизнес-логики; реализовать CRUD-операции с помощью параметризованных запросов, исключающих SQL-инъекции; корректно преобразовывать ошибки СУБД в доменные ошибки предметной области и проверить слой доступа к данным интеграционными тестами.
 
 ---
 
-## 📂 Структура проекта
+## Структура проекта
 
 ```text
-5/
+6/
 ├── migrations/
-│   ├── 000001_init_schema.up.sql      # Создание таблиц, ограничений и индексов (3NF)
-│   └── 000001_init_schema.down.sql    # Откат схемы в обратном порядке зависимостей
+│   ├── 000001_init_schema.up.sql
+│   └── 000001_init_schema.down.sql
 ├── src/
 │   ├── cmd/
-│   │   └── main.ts                    # Точка входа, graceful shutdown, /health
+│   │   └── main.ts                              # Инициализация пула и репозиториев
 │   └── internal/
 │       ├── config/
-│       │   └── config.ts              # Валидация и загрузка переменных окружения
+│       │   └── config.ts
 │       ├── database/
-│       │   └── postgres.ts            # Пул соединений pg.Pool и retry-логика
-│       ├── controller/
-│       │   └── health.controller.ts   # HTTP 200 (db up) / 503 (db down)
+│       │   └── postgres.ts
+│       ├── domain/
+│       │   ├── errors.ts                        # ErrNotFound, ErrAlreadyExists, ErrConflict, ErrInvalidInput
+│       │   ├── user.ts                          # Модель User (passwordHash скрыт в toJSON)
+│       │   ├── warehouse.ts                     # Модель Warehouse
+│       │   ├── product.ts                       # Модель Product
+│       │   └── stock.ts                         # Модели StockItem и StockTransaction
+│       ├── repository/
+│       │   ├── repository.ts                    # Интерфейсы репозиториев
+│       │   ├── health.repository.ts
+│       │   └── postgres/
+│       │       ├── db.ts                        # DBTX, mapPgError, withTx, normalizePagination
+│       │       ├── user.repo.ts                 # Реализация UserRepository
+│       │       ├── warehouse.repo.ts            # Реализация WarehouseRepository
+│       │       ├── product.repo.ts              # Реализация ProductRepository
+│       │       ├── stock.repo.ts                # Реализация StockRepository + SELECT ... FOR UPDATE
+│       │       └── repo.test.ts                 # Интеграционные тесты репозиториев
 │       ├── service/
 │       │   └── health.service.ts
-│       └── repository/
-│           └── health.repository.ts   # Проверка SELECT 1 с таймаутом
-├── .env                               # Локальные секреты (не попадает в Git)
-├── .env.example                       # Шаблон переменных окружения для Git
-├── .dockerignore
-├── .gitignore
+│       └── controller/
+│           └── health.controller.ts
+├── docker-compose.yml
 ├── Dockerfile
-├── docker-compose.yml                 # Оркестрация: db, migrate, app
 ├── package.json
-└── tsconfig.json
+├── tsconfig.json
+└── vitest.config.ts
 ```
 
 ---
 
-## 🚀 Запуск и проверка (шаги по методичке)
+## Запуск и проверка интеграционных тестов
 
-> 💡 Перед запуском убедитесь, что запущен **Docker Desktop**.
-
-### 1. Подготовка переменных окружения
-При клонировании проекта создайте `.env` из шаблона:
-```bash
-cp .env.example .env
-```
-
-### 2. Сборка и запуск всех сервисов
+### 1. Запуск БД и применение миграций (Docker Desktop должен быть запущен)
 ```bash
 docker compose up --build -d
-docker compose ps -a
-```
-Ожидаемое состояние:
-* `db` — `Up (healthy)`
-* `migrate` — `Exited (0)`
-* `app` — `Up`
-
-### 3. Проверка логов
-```bash
-docker compose logs migrate
-docker compose logs -f app
 ```
 
-### 4. Проверка таблиц и версии миграции в PostgreSQL
+### 2. Создание отдельной тестовой БД `wms_test` и накат миграций
 ```bash
-docker compose exec db psql -U wms_user -d wms_db -c "\dt"
-docker compose exec db psql -U wms_user -d wms_db -c "SELECT version, dirty FROM schema_migrations;"
-```
-Должны отобразиться все 8 таблиц (`roles`, `users`, `warehouses`, `categories`, `products`, `stock_items`, `stock_transactions`, `reorder_alerts`) и `schema_migrations` (`version = 1`, `dirty = f`).
-
-### 5. Проверка `/health` (200 OK и 503 Service Unavailable)
-```bash
-curl -i http://localhost:8080/health
-docker compose stop db
-curl -i http://localhost:8080/health
-docker compose start db
+docker compose exec db psql -U wms_user -d wms_db -c "CREATE DATABASE wms_test;"
+docker compose run --rm migrate -path=/migrations -database "postgres://wms_user:wms_secret_pass_2026@db:5432/wms_test?sslmode=disable" up
 ```
 
-### 6. Проверка ограничений целостности (`CHECK`)
-```bash
-docker compose exec db psql -U wms_user -d wms_db -c "INSERT INTO warehouses (name, address) VALUES ('Main Warehouse', 'Moscow');"
-docker compose exec db psql -U wms_user -d wms_db -c "INSERT INTO categories (name) VALUES ('Tools');"
-docker compose exec db psql -U wms_user -d wms_db -c "INSERT INTO products (sku, name, category_id, min_stock_level) SELECT 'SKU-001', 'Drill', id, -5 FROM categories WHERE name='Tools';"
-```
-Третий запрос должен завершиться ошибкой нарушения ограничения `CHECK (min_stock_level >= 0)`.
+### 3. Запуск интеграционных тестов
 
-### 7. Проверка сохранности данных после удаления контейнеров
-```bash
-docker compose down
-docker compose up -d
-docker compose exec db psql -U wms_user -d wms_db -c "SELECT name FROM warehouses;"
+**PowerShell (Windows):**
+```powershell
+$env:TEST_DATABASE_URL="postgres://wms_user:wms_secret_pass_2026@localhost:5432/wms_test?sslmode=disable"
+npm run test:integration
 ```
-Запись `'Main Warehouse'` сохраняется благодаря именованному тому `pgdata`.
 
-### 8. Проверка отката и повторного применения миграций
+**Bash (Linux / macOS / Git Bash):**
 ```bash
-docker compose run --rm migrate -path=/migrations -database "postgres://wms_user:wms_secret_pass_2026@db:5432/wms_db?sslmode=disable" down 1
-docker compose exec db psql -U wms_user -d wms_db -c "\dt"
-docker compose run --rm migrate -path=/migrations -database "postgres://wms_user:wms_secret_pass_2026@db:5432/wms_db?sslmode=disable" up
+TEST_DATABASE_URL="postgres://wms_user:wms_secret_pass_2026@localhost:5432/wms_test?sslmode=disable" npm run test:integration
 ```
-После `down 1` остается только `schema_migrations`, после `up` все 8 таблиц возвращаются.
+
+---
+
+## Соответствие ошибок СУБД, доменных ошибок и HTTP-статусов
+
+| Ситуация | Признак в PostgreSQL / `pg` | Доменная ошибка | HTTP-статус |
+|---|---|---|---|
+| Запись не найдена | `rows.length === 0` или `rowCount === 0` при `UPDATE`/`DELETE` | `ErrNotFound` | `404 Not Found` |
+| Нарушение уникальности (`email`, `sku`, `name`) | `SQLSTATE 23505` (`unique_violation`) | `ErrAlreadyExists` | `409 Conflict` |
+| Нарушение внешнего ключа или остаток < списания | `SQLSTATE 23503` (`foreign_key_violation`) / проверка остатка | `ErrConflict` | `409 Conflict` |
+| Нарушение `CHECK`, `NOT NULL` или неверный UUID | `SQLSTATE 23514`, `22P02`, `23502` | `ErrInvalidInput` | `400 Bad Request` |
+| Прочие ошибки (сеть, таймаут) | Любые другие ошибки | Обычная `Error` с сохранением `cause` | `500 Internal Server Error` |

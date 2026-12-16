@@ -2,6 +2,16 @@ import express from 'express';
 import { AppConfig, loadConfig } from '../internal/config/config';
 import { connectDatabase } from '../internal/database/postgres';
 import { HealthRepository } from '../internal/repository/health.repository';
+import {
+  ProductRepository,
+  StockRepository,
+  UserRepository,
+  WarehouseRepository,
+} from '../internal/repository/repository';
+import { PostgresProductRepository } from '../internal/repository/postgres/product.repo';
+import { PostgresStockRepository } from '../internal/repository/postgres/stock.repo';
+import { PostgresUserRepository } from '../internal/repository/postgres/user.repo';
+import { PostgresWarehouseRepository } from '../internal/repository/postgres/warehouse.repo';
 import { HealthService } from '../internal/service/health.service';
 import { HealthController } from '../internal/controller/health.controller';
 
@@ -26,6 +36,16 @@ async function bootstrap() {
   }
 
   const healthRepository = new HealthRepository(pool);
+  const userRepository: UserRepository = new PostgresUserRepository(pool);
+  const warehouseRepository: WarehouseRepository = new PostgresWarehouseRepository(pool);
+  const productRepository: ProductRepository = new PostgresProductRepository(pool);
+  const stockRepository: StockRepository = new PostgresStockRepository(pool);
+
+  void userRepository;
+  void warehouseRepository;
+  void productRepository;
+  void stockRepository;
+
   const healthService = new HealthService(config, healthRepository);
   const healthController = new HealthController(healthService);
 
