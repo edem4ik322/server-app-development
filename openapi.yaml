@@ -84,14 +84,6 @@ paths:
           description: Поиск по наименованию или артикулу (SKU)
           schema:
             type: string
-        - name: page
-          in: query
-          required: false
-          description: Номер страницы (пагинация)
-          schema:
-            type: integer
-            default: 1
-            minimum: 1
         - name: limit
           in: query
           required: false
@@ -100,6 +92,14 @@ paths:
             type: integer
             default: 20
             maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Смещение выборки
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
       responses:
         '200':
           description: Список товаров успешно получен
@@ -155,6 +155,109 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Товар с таким артикулом (SKU) уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products/{id}:
+    get:
+      tags:
+        - Каталог товаров
+      summary: Получение товара по ID
+      operationId: getProductById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Товар найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+        - Каталог товаров
+      summary: Полное обновление товара
+      operationId: updateProduct
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+      responses:
+        '200':
+          description: Товар обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          description: Некорректные входные данные
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Конфликт уникальности SKU
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - Каталог товаров
+      summary: Удаление товара
+      operationId: deleteProduct
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Товар удален
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Товар используется в связанных таблицах
           content:
             application/json:
               schema:
@@ -354,6 +457,104 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Ошибка дефицита — попытка списать больше остатка (защита от отрицательного баланса)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /alerts:
+    post:
+      tags:
+        - Алерты и Закупки
+      summary: Создание алерта дефицита товара
+      operationId: createAlert
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAlertRequest'
+      responses:
+        '201':
+          description: Алерт создан (возвращается заголовок Location)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertResponse'
+        '400':
+          description: Нарушено бизнес-правило
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Для товара уже существует активный алерт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /alerts/{id}:
+    get:
+      tags:
+        - Алерты и Закупки
+      summary: Получение алерта по ID
+      operationId: getAlertById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Алерт найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertResponse'
+        '404':
+          description: Алерт не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /alerts/{id}/resolve:
+    post:
+      tags:
+        - Алерты и Закупки
+      summary: Закрытие алерта дефицита
+      operationId: resolveAlert
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Алерт переведен в статус RESOLVED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertResponse'
+        '404':
+          description: Алерт не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Алерт уже закрыт
           content:
             application/json:
               schema:
@@ -574,23 +775,66 @@ components:
       type: object
       required:
         - items
-        - total
-        - page
         - limit
+        - offset
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/ProductResponse'
-        total:
-          type: integer
-          example: 45
-        page:
-          type: integer
-          example: 1
         limit:
           type: integer
           example: 20
+        offset:
+          type: integer
+          example: 0
+
+    CreateAlertRequest:
+      type: object
+      required:
+        - product_id
+        - current_qty
+      properties:
+        product_id:
+          type: string
+          format: uuid
+        current_qty:
+          type: integer
+          minimum: 0
+          example: 3
+        observed_at:
+          type: string
+          format: date-time
+
+    AlertResponse:
+      type: object
+      required:
+        - id
+        - product_id
+        - current_qty
+        - min_qty
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        product_id:
+          type: string
+          format: uuid
+        current_qty:
+          type: integer
+          example: 3
+        min_qty:
+          type: integer
+          example: 10
+        status:
+          type: string
+          enum: [NEW, IN_PROGRESS, ORDERED, RESOLVED]
+          example: NEW
+        created_at:
+          type: string
+          format: date-time
 
     StockItemResponse:
       type: object

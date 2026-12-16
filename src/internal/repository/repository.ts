@@ -1,3 +1,4 @@
+import { AlertStatus, CreateAlertRecordInput, ReorderAlert } from '../domain/alert';
 import { CreateProductInput, Product, UpdateProductInput } from '../domain/product';
 import {
   CreateStockItemInput,
@@ -47,4 +48,11 @@ export interface StockRepository {
   ): Promise<StockItem[]>;
   deleteItem(id: string): Promise<void>;
   issueStock(input: IssueStockInput): Promise<StockTransaction>;
+}
+
+export interface AlertRepository {
+  create(input: CreateAlertRecordInput): Promise<ReorderAlert>;
+  getById(id: string): Promise<ReorderAlert>;
+  hasActiveByProductId(productId: string): Promise<boolean>;
+  updateStatus(id: string, status: AlertStatus): Promise<ReorderAlert>;
 }
