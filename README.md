@@ -1,46 +1,126 @@
-# Лабораторная работа №9: Аутентификация и авторизация пользователей (JWT и ролевая модель доступа)
+# WMS Inventory Management API (Система учета складских запасов)
 
-**Дисциплина:** Разработка серверных приложений  
+**Дисциплина:** Разработка серверных приложений (Итоговый проект, ЛР №1–№10)  
 **Вариант №12:** Система учета складских запасов (*WMS / Inventory Management*)  
 **Студент:** Рустемов Эдем  
-**Стек:** Node.js, TypeScript, Express, Zod, `bcryptjs`, `jsonwebtoken`, PostgreSQL 16, `pg`, Docker Compose, Vitest, Supertest
 
 ---
 
-## ЛР 9
+## Описание предметной области
 
-### Переменные окружения
-В `.env` (см. `.env.example`) добавлены параметры JWT:
-- `JWT_SECRET` — секретный ключ подписи токена (обязателен);
-- `JWT_TTL` — время жизни токена в секундах (по умолчанию `3600`).
+Серверная часть системы управления складом (WMS), реализующая:
+- регистрацию и JWT-аутентификацию сотрудников с ролевой моделью доступа (`STOREKEEPER`, `PROCUREMENT_ANALYST`, `ADMIN`);
+- управление номенклатурой товаров (`/api/v1/products`) с пагинацией и декларативной валидацией;
+- работу с алертами дефицита (`/api/v1/alerts`) и проверкой бизнес-правил и владения ресурсом (Ownership);
+- структурированное JSON-логирование запросов с `requestId` и диагностический `/api/v1/health`.
 
-### Роли пользователей
-- `STOREKEEPER` — роль по умолчанию при регистрации; чтение каталога товаров, создание алертов дефицита, просмотр/закрытие только собственных алертов.
-- `PROCUREMENT_ANALYST` — аналитик закупок; чтение каталога и работа со своими алертами.
-- `ADMIN` — администратор; полный доступ к управлению каталогом товаров (`POST`/`PUT`/`DELETE /api/v1/products`) и доступ ко всем алертам.
+---
 
-### Матрица доступа
+## Стек технологий
 
-| Эндпоинт | Аутентификация | Разрешенные роли | Проверка владения (Ownership) |
+- **Runtime / Язык:** Node.js 20, TypeScript 5
+- **Web-фреймворк:** Express 4
+- **Валидация:** Zod
+- **Безопасность:** `bcryptjs`, `jsonwebtoken` (HS256)
+- **СУБД и миграции:** PostgreSQL 16, `pg` (Pool), `golang-migrate`
+- **Контейнеризация:** Docker, Docker Compose
+- **Тестирование:** Vitest, Supertest
+- **Спецификация API:** OpenAPI 3.0.3 ([`openapi.yaml`](./openapi.yaml))
+
+---
+
+## Архитектура
+
+Проект построен по многослойной архитектуре с разделением ответственности и инверсией зависимостей:
+- `src/internal/domain/` — доменные модели и ошибки предметной области;
+- `src/internal/repository/` — интерфейсы репозиториев и PostgreSQL-реализации;
+- `src/internal/service/` — бизнес-логика, транзакционные/временные правила (`Clock`), аутентификация и JWT;
+- `src/internal/controller/` — middleware (`requestIdMiddleware`, `accessLogMiddleware`, `authenticate`, `requireRoles`, `errorHandler`), DTO-схемы и HTTP-контроллеры;
+- `src/cmd/main.ts` — точка входа, подключение пула БД, сборка зависимостей и graceful shutdown.
+
+Подробное описание архитектуры и диаграммы находятся в [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+
+---
+
+## Переменные окружения
+
+| Переменная | Обязательна | По умолчанию | Назначение |
 |---|---|---|---|
-| `GET /api/v1/health`, `/health` | Нет (публичный) | Все | — |
-| `POST /api/v1/auth/register` | Нет (публичный) | Все | — |
-| `POST /api/v1/auth/login` | Нет (публичный) | Все | — |
-| `GET /api/v1/products`, `GET /api/v1/products/:id` | JWT (`Bearer`) | Любая авторизованная роль | — |
-| `POST /api/v1/products`, `PUT /api/v1/products/:id`, `DELETE /api/v1/products/:id` | JWT (`Bearer`) | `ADMIN` | — |
-| `POST /api/v1/alerts` | JWT (`Bearer`) | Любая авторизованная роль | Записывается `created_by` |
-| `GET /api/v1/alerts/:id`, `POST /api/v1/alerts/:id/resolve` | JWT (`Bearer`) | Любая авторизованная роль | Только владелец (`created_by`) или `ADMIN` |
+| `APP_NAME` | Нет | `WMS Inventory Management API` | Название сервиса в `/health` |
+| `APP_ENV` | Нет | `development` | Среда выполнения (`development`/`production`) |
+| `APP_VERSION` | Нет | `1.0.0` | Версия приложения |
+| `HTTP_PORT` | Нет | `8080` | Внешний и внутренний HTTP-порт |
+| `DB_HOST` | Да | — | Хост PostgreSQL (`db` в Compose, `localhost` локально) |
+| `DB_PORT` | Нет | `5432` | Порт PostgreSQL |
+| `DB_USER` | Да | — | Пользователь БД |
+| `DB_PASSWORD` | Да | — | Пароль пользователя БД |
+| `DB_NAME` | Да | — | Имя базы данных |
+| `DB_MAX_CONNS` | Нет | `10` | Максимум соединений в пуле `pg` |
+| `DB_HOST_PORT` | Нет | `5432` | Порт БД на хост-машине |
+| `JWT_SECRET` | Да | — | Секретный ключ подписи JWT |
+| `JWT_TTL` | Нет | `3600` | Время жизни JWT в секундах |
 
-### Запуск приложения и тестов
+---
+
+## Запуск с чистого листа (Docker Compose)
+
+1. Скопируйте шаблон переменных окружения:
+   ```bash
+   cp .env.example .env
+   ```
+   *(Укажите рабочие `DB_PASSWORD` и `JWT_SECRET` в `.env`.)*
+
+2. Соберите и запустите все сервисы с чистого листа:
+   ```bash
+   docker compose down -v && docker compose up --build -d
+   ```
+
+3. Проверьте статус контейнеров и `/api/v1/health`:
+   ```bash
+   docker compose ps
+   curl -i http://localhost:8080/api/v1/health
+   ```
+
+---
+
+## Запуск автотестов
+
+### Все модульные и HTTP-тесты (без БД)
 ```bash
-docker compose up --build
-npm test
+npm run test:unit
 ```
 
-### Пример авторизованного запроса
+### Полный прогон всех тестов (включая интеграционные тесты БД и E2E-сценарий)
+1. Создайте тестовую БД и примените миграции:
+   ```bash
+   docker compose exec db psql -U wms_user -d wms_db -c "CREATE DATABASE wms_test;"
+   docker compose run --rm migrate -path=/migrations -database "postgres://wms_user:wms_secret_pass_2026@db:5432/wms_test?sslmode=disable" up
+   ```
+2. Запустите все тесты одной командой:
+   ```powershell
+   $env:TEST_DATABASE_URL="postgres://wms_user:wms_secret_pass_2026@localhost:5432/wms_test?sslmode=disable"
+   npm test
+   ```
+
+---
+
+## Примеры `curl`-запросов
+
 ```bash
-curl -i -X POST http://localhost:8080/api/v1/products \
-  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+# Проверка состояния сервиса и БД
+curl -i http://localhost:8080/api/v1/health
+
+# Регистрация сотрудника
+curl -i -X POST http://localhost:8080/api/v1/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"sku":"SKU-100","name":"Drill","category_id":"<CAT_ID>","min_stock_level":10,"unit_of_measure":"pcs"}'
+  -d '{"email":"worker@warehouse.ru","password":"Password123!","full_name":"Ivanov"}'
+
+# Вход и получение JWT
+curl -i -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"worker@warehouse.ru","password":"Password123!"}'
+
+# Получение списка товаров с токеном
+curl -i "http://localhost:8080/api/v1/products?limit=20&offset=0" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
 ```

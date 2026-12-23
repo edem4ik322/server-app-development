@@ -95,11 +95,12 @@ function buildTestApp(options?: {
 
   const healthService: IHealthService = {
     getHealth: vi.fn(async () => ({
-      status: 'ok' as const,
-      db: 'up' as const,
+      status: 'UP' as const,
+      db: 'UP' as const,
       app_name: 'WMS API',
       version: '1.0.0',
       environment: 'test',
+      timestamp: '2026-12-16T12:00:00Z',
     })),
   };
 

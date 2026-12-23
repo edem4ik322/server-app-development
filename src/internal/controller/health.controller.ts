@@ -11,12 +11,13 @@ export class HealthController {
   getHealth = async (_req: Request, res: Response): Promise<void> => {
     try {
       const healthData = await this.healthService.getHealth();
-      const statusCode = healthData.db === 'up' ? 200 : 503;
+      const statusCode = healthData.db === 'UP' ? 200 : 503;
       res.status(statusCode).json(healthData);
     } catch {
       res.status(503).json({
-        status: 'unavailable',
-        db: 'down',
+        status: 'DOWN',
+        db: 'DOWN',
+        timestamp: new Date().toISOString(),
       });
     }
   };

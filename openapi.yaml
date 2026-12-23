@@ -3,30 +3,48 @@ info:
   title: WMS Inventory Management API
   description: |
     REST API для системы учета складских запасов (Вариант №12).
-    Позволяет управлять каталогом товаров, отслеживать адресное хранение,
-    фиксировать складские движения (приемка, списание, перемещение)
-    и контролировать минимальные остатки с защитой от списания в минус.
+    Поддерживает регистрацию и JWT-аутентификацию сотрудников, ролевой доступ (RBAC),
+    контроль владения алертами дефицита, управление каталогом товаров и диагностику /health.
   version: 1.0.0
   license:
     name: MIT
 
 servers:
   - url: http://localhost:8080/api/v1
-    description: Локальный сервер разработки
+    description: Локальный сервер
 
 tags:
+  - name: Диагностика
+    description: Проверка состояния сервиса и подключения к PostgreSQL
   - name: Аутентификация
-    description: Вход сотрудников и выдача JWT-токенов
+    description: Регистрация сотрудников и выдача JWT-токенов
   - name: Каталог товаров
-    description: Управление номенклатурой и настройка порогов запасов
-  - name: Склады и Остатки
-    description: Адресное хранение и просмотр остатков на складах
-  - name: Складские операции
-    description: Проведение операций движения товаров (приемка, списание, перемещение, инвентаризация)
-  - name: Алерты и Закупки
-    description: Контроль дефицитных позиций и предупреждения о низком остатке
+    description: CRUD-операции над товарными позициями
+  - name: Алерты дефицита
+    description: Создание, просмотр и закрытие предупреждений о низком остатке
 
 paths:
+  /health:
+    get:
+      tags:
+        - Диагностика
+      summary: Проверка работоспособности сервиса и БД
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: Сервис и база данных доступны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: База данных недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
   /auth/register:
     post:
       tags:
@@ -42,13 +60,17 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Пользователь успешно зарегистрирован
+          description: Пользователь зарегистрирован
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserResponse'
         '400':
-          description: Ошибка валидации входных данных
+          description: Ошибка валидации или некорректный JSON
           content:
             application/json:
               schema:
@@ -70,8 +92,7 @@ paths:
     post:
       tags:
         - Аутентификация
-      summary: Вход в систему и получение токена
-      description: Аутентификация сотрудника по email и паролю с выдачей JWT-токена доступа.
+      summary: Вход в систему и получение JWT-токена
       operationId: login
       security: []
       requestBody:
@@ -82,13 +103,13 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Успешный вход в систему
+          description: Успешная аутентификация
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokenResponse'
+                $ref: '#/components/schemas/AuthResponse'
         '400':
-          description: Некорректные входные данные
+          description: Ошибка валидации или некорректный JSON
           content:
             application/json:
               schema:
@@ -99,49 +120,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /products:
     get:
       tags:
         - Каталог товаров
-      summary: Получение каталога товаров
-      description: Возвращает список товаров с поддержкой фильтрации по категории и поисковому запросу.
-      operationId: getProducts
+      summary: Получение списка товаров с пагинацией
+      operationId: listProducts
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       parameters:
-        - name: category_id
-          in: query
-          required: false
-          description: Фильтр по UUID категории
-          schema:
-            type: string
-            format: uuid
-        - name: query
-          in: query
-          required: false
-          description: Поиск по наименованию или артикулу (SKU)
-          schema:
-            type: string
         - name: limit
           in: query
           required: false
-          description: Количество элементов на странице
           schema:
             type: integer
-            default: 20
+            minimum: 1
             maximum: 100
+            default: 20
         - name: offset
           in: query
           required: false
-          description: Смещение выборки
           schema:
             type: integer
-            default: 0
             minimum: 0
+            default: 0
       responses:
         '200':
-          description: Список товаров успешно получен
+          description: Список товаров получен
           content:
             application/json:
               schema:
@@ -168,44 +180,47 @@ paths:
     post:
       tags:
         - Каталог товаров
-      summary: Создание нового товара
-      description: Добавление новой товарной позиции в каталог системы. Доступно только Администратору.
+      summary: Создание нового товара (только ADMIN)
       operationId: createProduct
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateProductRequest'
+              $ref: '#/components/schemas/ProductRequest'
       responses:
         '201':
-          description: Товар успешно создан
+          description: Товар создан
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProductResponse'
         '400':
-          description: Ошибка валидации входных данных
+          description: Ошибка валидации, некорректный JSON или нарушение бизнес-правил
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Требуется авторизация
+          description: Требуется аутентификация
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Доступ запрещен (требуется роль ADMIN)
+          description: Недостаточно прав (требуется роль ADMIN)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Товар с таким артикулом (SKU) уже существует
+          description: Дубликат артикула SKU
           content:
             application/json:
               schema:
@@ -224,7 +239,7 @@ paths:
       summary: Получение товара по ID
       operationId: getProductById
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -240,7 +255,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProductResponse'
         '400':
-          description: Некорректный формат ID
+          description: Некорректный формат UUID
           content:
             application/json:
               schema:
@@ -263,13 +278,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
     put:
       tags:
         - Каталог товаров
-      summary: Полное обновление товара
+      summary: Полное обновление товара (только ADMIN)
       operationId: updateProduct
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -282,7 +298,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateProductRequest'
+              $ref: '#/components/schemas/ProductRequest'
       responses:
         '200':
           description: Товар обновлен
@@ -291,7 +307,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProductResponse'
         '400':
-          description: Некорректные входные данные
+          description: Ошибка валидации или некорректный JSON
           content:
             application/json:
               schema:
@@ -303,7 +319,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Доступ запрещен (требуется роль ADMIN)
+          description: Недостаточно прав (требуется роль ADMIN)
           content:
             application/json:
               schema:
@@ -315,7 +331,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Конфликт уникальности SKU
+          description: Дубликат артикула SKU
           content:
             application/json:
               schema:
@@ -326,13 +342,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
     delete:
       tags:
         - Каталог товаров
-      summary: Удаление товара
+      summary: Удаление товара (только ADMIN)
       operationId: deleteProduct
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -344,7 +361,7 @@ paths:
         '204':
           description: Товар удален
         '400':
-          description: Некорректный формат ID
+          description: Некорректный формат UUID
           content:
             application/json:
               schema:
@@ -356,7 +373,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Доступ запрещен (требуется роль ADMIN)
+          description: Недостаточно прав (требуется роль ADMIN)
           content:
             application/json:
               schema:
@@ -380,213 +397,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /products/{id}/threshold:
-    patch:
-      tags:
-        - Каталог товаров
-      summary: Обновление минимального порога остатка товара
-      description: Установка минимального неснижаемого остатка (min_stock_level) для формирования алертов дефицита.
-      operationId: updateProductThreshold
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: UUID товара
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateThresholdRequest'
-      responses:
-        '200':
-          description: Порог успешно обновлен
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProductResponse'
-        '400':
-          description: Порог не может быть отрицательным числом
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: Требуется авторизация
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Доступ запрещен (требуется роль PROCUREMENT_ANALYST или ADMIN)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Товар с указанным ID не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /warehouses/{warehouse_id}/stock:
-    get:
-      tags:
-        - Склады и Остатки
-      summary: Просмотр остатков товаров на складе
-      description: Возвращает список позиций и ячеек хранения для выбранного склада.
-      operationId: getWarehouseStock
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: warehouse_id
-          in: path
-          required: true
-          description: UUID склада
-          schema:
-            type: string
-            format: uuid
-        - name: low_stock_only
-          in: query
-          required: false
-          description: Показывать только позиции с остатком ниже минимального порога
-          schema:
-            type: boolean
-            default: false
-      responses:
-        '200':
-          description: Остатки на складе успешно получены
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StockItemListResponse'
-        '401':
-          description: Требуется авторизация
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Склад с указанным ID не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /warehouses/{id}:
-    delete:
-      tags:
-        - Склады и Остатки
-      summary: Удаление склада
-      description: Удаление склада из системы. Доступно только Администратору. Запрещено, если на складе числятся ненулевые остатки.
-      operationId: deleteWarehouse
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: UUID удаляемого склада
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '204':
-          description: Склад успешно удален (тело ответа отсутствует)
-        '401':
-          description: Требуется авторизация
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Доступ запрещен (требуется роль ADMIN)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Склад не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Невозможно удалить склад с активными остатками товаров
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /stock/transactions:
-    post:
-      tags:
-        - Складские операции
-      summary: Проведение складской операции
-      description: |
-        Фиксирует движение товаров (приемка RECEIPT, списание ISSUE, перемещение TRANSFER, инвентаризация ADJUSTMENT).
-        Проверяет наличие достаточного остатка, чтобы баланс не ушел в минус.
-      operationId: createStockTransaction
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateTransactionRequest'
-      responses:
-        '201':
-          description: Складская операция успешно зарегистрирована
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TransactionResponse'
-        '400':
-          description: Некорректные параметры операции
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: Требуется авторизация
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Доступ запрещен (требуется роль STOREKEEPER)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Указанный товар или склад не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Ошибка дефицита — попытка списать больше остатка (защита от отрицательного баланса)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
   /alerts:
     post:
       tags:
-        - Алерты и Закупки
+        - Алерты дефицита
       summary: Создание алерта дефицита товара
       operationId: createAlert
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -595,13 +413,17 @@ paths:
               $ref: '#/components/schemas/CreateAlertRequest'
       responses:
         '201':
-          description: Алерт создан (возвращается заголовок Location)
+          description: Алерт создан
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AlertResponse'
         '400':
-          description: Нарушено бизнес-правило
+          description: Ошибка валидации DTO или нарушение бизнес-правила
           content:
             application/json:
               schema:
@@ -619,7 +441,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Для товара уже существует активный алерт
+          description: Активный алерт для товара уже существует
           content:
             application/json:
               schema:
@@ -634,11 +456,11 @@ paths:
   /alerts/{id}:
     get:
       tags:
-        - Алерты и Закупки
-      summary: Получение алерта по ID
+        - Алерты дефицита
+      summary: Получение алерта по ID (владелец или ADMIN)
       operationId: getAlertById
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -654,7 +476,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AlertResponse'
         '400':
-          description: Некорректный формат ID
+          description: Некорректный формат UUID
           content:
             application/json:
               schema:
@@ -687,11 +509,11 @@ paths:
   /alerts/{id}/resolve:
     post:
       tags:
-        - Алерты и Закупки
-      summary: Закрытие алерта дефицита
+        - Алерты дефицита
+      summary: Закрытие алерта дефицита (владелец или ADMIN)
       operationId: resolveAlert
       security:
-        - BearerAuth: []
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -707,7 +529,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AlertResponse'
         '400':
-          description: Некорректный формат ID
+          description: Некорректный формат UUID
           content:
             application/json:
               schema:
@@ -743,53 +565,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /alerts/low-stock:
-    get:
-      tags:
-        - Алерты и Закупки
-      summary: Получение списка предупреждений о дефиците
-      description: Возвращает активные алерты по позициям, остаток которых опустился ниже min_stock_level.
-      operationId: getLowStockAlerts
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: status
-          in: query
-          required: false
-          description: Фильтр по статусу алерта
-          schema:
-            type: string
-            enum: [ACTIVE, ORDERED, RESOLVED]
-            default: ACTIVE
-      responses:
-        '200':
-          description: Список алертов успешно получен
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LowStockAlertListResponse'
-        '401':
-          description: Требуется авторизация
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Доступ запрещен (требуется роль PROCUREMENT_ANALYST или ADMIN)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
 components:
   securitySchemes:
-    BearerAuth:
+    bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Передавайте токен в заголовке Authorization в формате `Bearer <JWT_TOKEN>`
 
   schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - db
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+          example: UP
+        db:
+          type: string
+          enum: [UP, DOWN]
+          example: UP
+        app_name:
+          type: string
+          example: WMS Inventory Management API
+        version:
+          type: string
+          example: 1.0.0
+        environment:
+          type: string
+          example: production
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-16T15:00:00Z'
+
     FieldIssue:
       type: object
       required:
@@ -822,7 +634,6 @@ components:
             - NOT_FOUND
             - CONFLICT
             - INTERNAL_ERROR
-          example: VALIDATION_ERROR
         message:
           type: string
           example: request validation failed
@@ -833,11 +644,9 @@ components:
         requestId:
           type: string
           format: uuid
-          example: 946e6624-40bc-4e56-abe0-5ddc60f16423
         timestamp:
           type: string
           format: date-time
-          example: '2026-12-16T13:44:07Z'
 
     Error:
       type: object
@@ -849,6 +658,7 @@ components:
 
     RegisterRequest:
       type: object
+      additionalProperties: false
       required:
         - email
         - password
@@ -856,19 +666,20 @@ components:
         email:
           type: string
           format: email
-          example: storekeeper@warehouse.ru
+          maxLength: 255
         password:
           type: string
           format: password
           minLength: 8
           maxLength: 72
-          example: Password123!
         full_name:
           type: string
-          example: Петров Петр
+          minLength: 2
+          maxLength: 150
 
     LoginRequest:
       type: object
+      additionalProperties: false
       required:
         - email
         - password
@@ -876,29 +687,12 @@ components:
         email:
           type: string
           format: email
-          example: ivanov@warehouse.ru
+          maxLength: 255
         password:
           type: string
           format: password
-          example: Password123!
-
-    AuthTokenResponse:
-      type: object
-      required:
-        - accessToken
-        - tokenType
-        - expiresIn
-      properties:
-        accessToken:
-          type: string
-          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-        tokenType:
-          type: string
-          example: Bearer
-        expiresIn:
-          type: integer
-          example: 3600
-          description: Время жизни токена в секундах
+          minLength: 1
+          maxLength: 72
 
     UserResponse:
       type: object
@@ -907,62 +701,68 @@ components:
         - email
         - full_name
         - role
+        - created_at
       properties:
         id:
           type: string
           format: uuid
-          example: 550e8400-e29b-41d4-a716-446655440000
         email:
           type: string
           format: email
-          example: ivanov@warehouse.ru
         full_name:
           type: string
-          example: Иванов Иван Иванович
         role:
           type: string
           enum: [STOREKEEPER, PROCUREMENT_ANALYST, ADMIN]
-          example: STOREKEEPER
+        created_at:
+          type: string
+          format: date-time
 
-    CreateProductRequest:
+    AuthResponse:
       type: object
+      required:
+        - accessToken
+        - tokenType
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          example: 3600
+
+    ProductRequest:
+      type: object
+      additionalProperties: false
       required:
         - sku
         - name
         - category_id
-        - unit_of_measure
         - min_stock_level
+        - unit_of_measure
       properties:
         sku:
           type: string
-          example: ELEC-00941
-          description: Уникальный артикул товара
+          minLength: 2
+          maxLength: 64
         name:
           type: string
-          example: Дрель ударная DeWalt DWD024
+          minLength: 2
+          maxLength: 255
         category_id:
           type: string
           format: uuid
-          example: c9bf9e57-1685-4c89-bafb-ff5af830be8a
+        min_stock_level:
+          type: integer
+          minimum: 0
+          maximum: 1000000
         unit_of_measure:
           type: string
-          example: шт
-        min_stock_level:
-          type: integer
-          minimum: 0
-          example: 10
-          description: Порог запаса, ниже которого формируется алерт
-
-    UpdateThresholdRequest:
-      type: object
-      required:
-        - min_stock_level
-      properties:
-        min_stock_level:
-          type: integer
-          minimum: 0
-          example: 15
-          description: Новое значение минимального порога остатка
+          minLength: 1
+          maxLength: 20
 
     ProductResponse:
       type: object
@@ -971,34 +771,27 @@ components:
         - sku
         - name
         - category_id
-        - unit_of_measure
         - min_stock_level
+        - unit_of_measure
         - created_at
       properties:
         id:
           type: string
           format: uuid
-          example: 7b819f20-9cb5-4cf5-99d7-83eb5a9a4d33
         sku:
           type: string
-          example: ELEC-00941
         name:
           type: string
-          example: Дрель ударная DeWalt DWD024
         category_id:
           type: string
           format: uuid
-          example: c9bf9e57-1685-4c89-bafb-ff5af830be8a
-        unit_of_measure:
-          type: string
-          example: шт
         min_stock_level:
           type: integer
-          example: 15
+        unit_of_measure:
+          type: string
         created_at:
           type: string
           format: date-time
-          example: '2026-10-01T10:00:00Z'
 
     ProductListResponse:
       type: object
@@ -1013,13 +806,12 @@ components:
             $ref: '#/components/schemas/ProductResponse'
         limit:
           type: integer
-          example: 20
         offset:
           type: integer
-          example: 0
 
     CreateAlertRequest:
       type: object
+      additionalProperties: false
       required:
         - product_id
         - current_qty
@@ -1030,7 +822,7 @@ components:
         current_qty:
           type: integer
           minimum: 0
-          example: 3
+          maximum: 1000000
         observed_at:
           type: string
           format: date-time
@@ -1046,6 +838,7 @@ components:
         - current_qty
         - min_qty
         - status
+        - created_by
         - created_at
       properties:
         id:
@@ -1056,209 +849,15 @@ components:
           format: uuid
         current_qty:
           type: integer
-          example: 3
         min_qty:
           type: integer
-          example: 10
         status:
           type: string
           enum: [NEW, IN_PROGRESS, ORDERED, RESOLVED]
-          example: NEW
+        created_by:
+          type: string
+          format: uuid
+          nullable: true
         created_at:
           type: string
           format: date-time
-
-    StockItemResponse:
-      type: object
-      required:
-        - id
-        - product_id
-        - product_name
-        - sku
-        - warehouse_id
-        - bin_location
-        - quantity
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 3b942f77-5120-4286-9fcf-b67ff940a022
-        product_id:
-          type: string
-          format: uuid
-          example: 7b819f20-9cb5-4cf5-99d7-83eb5a9a4d33
-        product_name:
-          type: string
-          example: Дрель ударная DeWalt DWD024
-        sku:
-          type: string
-          example: ELEC-00941
-        warehouse_id:
-          type: string
-          format: uuid
-          example: e3a0a38d-8692-4fcf-bc27-2c114620f512
-        bin_location:
-          type: string
-          example: A-04-12
-          description: Адрес ячейки хранения (ряд-стеллаж-полка)
-        quantity:
-          type: integer
-          minimum: 0
-          example: 8
-          description: Фактическое количество на остатке
-
-    StockItemListResponse:
-      type: object
-      required:
-        - warehouse_id
-        - items
-        - total_positions
-      properties:
-        warehouse_id:
-          type: string
-          format: uuid
-          example: e3a0a38d-8692-4fcf-bc27-2c114620f512
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/StockItemResponse'
-        total_positions:
-          type: integer
-          example: 120
-
-    CreateTransactionRequest:
-      type: object
-      required:
-        - transaction_type
-        - product_id
-        - warehouse_id
-        - quantity
-        - bin_location
-      properties:
-        transaction_type:
-          type: string
-          enum: [RECEIPT, ISSUE, TRANSFER, ADJUSTMENT]
-          example: ISSUE
-          description: |
-            * RECEIPT - Приемка товара от поставщика
-            * ISSUE - Отгрузка товара покупателю / списание
-            * TRANSFER - Перемещение в другой склад/ячейку
-            * ADJUSTMENT - Корректировка по итогам инвентаризации
-        product_id:
-          type: string
-          format: uuid
-          example: 7b819f20-9cb5-4cf5-99d7-83eb5a9a4d33
-        warehouse_id:
-          type: string
-          format: uuid
-          example: e3a0a38d-8692-4fcf-bc27-2c114620f512
-        bin_location:
-          type: string
-          example: A-04-12
-        quantity:
-          type: integer
-          minimum: 1
-          example: 5
-        target_warehouse_id:
-          type: string
-          format: uuid
-          description: Заполняется только для операции TRANSFER
-          example: 11111111-2222-3333-4444-555555555555
-        target_bin_location:
-          type: string
-          description: Заполняется только для операции TRANSFER
-          example: B-01-02
-        notes:
-          type: string
-          example: Отгрузка по накладной № ТН-4892
-
-    TransactionResponse:
-      type: object
-      required:
-        - id
-        - transaction_type
-        - product_id
-        - warehouse_id
-        - quantity
-        - created_at
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 8872b213-90d2-43ce-9a3b-28f096239121
-        transaction_type:
-          type: string
-          example: ISSUE
-        product_id:
-          type: string
-          format: uuid
-          example: 7b819f20-9cb5-4cf5-99d7-83eb5a9a4d33
-        warehouse_id:
-          type: string
-          format: uuid
-          example: e3a0a38d-8692-4fcf-bc27-2c114620f512
-        quantity:
-          type: integer
-          example: 5
-        bin_location:
-          type: string
-          example: A-04-12
-        created_at:
-          type: string
-          format: date-time
-          example: '2026-10-07T22:35:00Z'
-
-    LowStockAlertResponse:
-      type: object
-      required:
-        - alert_id
-        - product_id
-        - product_name
-        - sku
-        - current_stock
-        - min_stock_level
-        - status
-        - created_at
-      properties:
-        alert_id:
-          type: string
-          format: uuid
-          example: 994a32b1-419b-43d9-933b-85d985a9bc12
-        product_id:
-          type: string
-          format: uuid
-          example: 7b819f20-9cb5-4cf5-99d7-83eb5a9a4d33
-        product_name:
-          type: string
-          example: Дрель ударная DeWalt DWD024
-        sku:
-          type: string
-          example: ELEC-00941
-        current_stock:
-          type: integer
-          example: 4
-        min_stock_level:
-          type: integer
-          example: 15
-        status:
-          type: string
-          enum: [ACTIVE, ORDERED, RESOLVED]
-          example: ACTIVE
-        created_at:
-          type: string
-          format: date-time
-          example: '2026-10-07T22:15:00Z'
-
-    LowStockAlertListResponse:
-      type: object
-      required:
-        - total_alerts
-        - items
-      properties:
-        total_alerts:
-          type: integer
-          example: 2
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/LowStockAlertResponse'

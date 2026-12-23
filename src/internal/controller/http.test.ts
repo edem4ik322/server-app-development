@@ -15,17 +15,20 @@ const adminToken = jwtProvider.generateToken(
 );
 
 function makeServices(overrides?: {
+  healthService?: Partial<IHealthService>;
   productService?: Partial<ProductService>;
   alertService?: Partial<AlertService>;
 }) {
   const healthService: IHealthService = {
     getHealth: vi.fn(async () => ({
-      status: 'ok' as const,
-      db: 'up' as const,
+      status: 'UP' as const,
+      db: 'UP' as const,
       app_name: 'WMS API',
       version: '1.0.0',
       environment: 'test',
+      timestamp: '2026-12-16T12:00:00Z',
     })),
+    ...overrides?.healthService,
   };
 
   const authService: AuthService = {
@@ -52,7 +55,59 @@ function makeServices(overrides?: {
   return { healthService, authService, productService, alertService, jwtProvider };
 }
 
-describe('HTTP validation and centralized error handling', () => {
+describe('HTTP validation, healthcheck, access logging and error handling', () => {
+  it('returns 200 UP when DB is healthy and 503 DOWN when DB is unavailable', async () => {
+    const upApp = createApp(makeServices());
+    const upRes = await request(upApp).get('/api/v1/health');
+    expect(upRes.status).toBe(200);
+    expect(upRes.body.status).toBe('UP');
+    expect(upRes.body.db).toBe('UP');
+
+    const downApp = createApp(
+      makeServices({
+        healthService: {
+          getHealth: vi.fn(async () => ({
+            status: 'DOWN' as const,
+            db: 'DOWN' as const,
+            app_name: 'WMS API',
+            version: '1.0.0',
+            environment: 'test',
+            timestamp: '2026-12-16T12:00:00Z',
+          })),
+        },
+      })
+    );
+    const downRes = await request(downApp).get('/api/v1/health');
+    expect(downRes.status).toBe(503);
+    expect(downRes.body.status).toBe('DOWN');
+    expect(downRes.body.db).toBe('DOWN');
+  });
+
+  it('writes structured access log with requestId, latency_ms, userId and without token', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const app = createApp(makeServices());
+
+    const res = await request(app)
+      .get('/api/v1/products?limit=5&offset=0')
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    const loggedJson = logSpy.mock.calls
+      .map((call) => String(call[0]))
+      .find((line) => line.includes(res.headers['x-request-id']));
+
+    expect(loggedJson).toBeTruthy();
+    const parsed = JSON.parse(loggedJson!);
+    expect(parsed.requestId).toBe(res.headers['x-request-id']);
+    expect(parsed.method).toBe('GET');
+    expect(parsed.status).toBe(200);
+    expect(typeof parsed.latency_ms).toBe('number');
+    expect(parsed.userId).toBe('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+    expect(loggedJson).not.toContain(adminToken);
+
+    logSpy.mockRestore();
+  });
+
   it('returns 400 VALIDATION_ERROR with all invalid fields in details and X-Request-ID', async () => {
     const services = makeServices();
     const app = createApp(services);

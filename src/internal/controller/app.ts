@@ -4,6 +4,7 @@ import { AuthService } from '../service/auth.service';
 import { IHealthService } from '../service/health.service';
 import { JwtProvider } from '../service/jwt.provider';
 import { ProductService } from '../service/product.service';
+import { accessLogMiddleware } from './access_log.middleware';
 import { AlertController } from './alert.controller';
 import { AuthController } from './auth.controller';
 import { authenticate, requireRoles } from './auth.middleware';
@@ -31,6 +32,7 @@ export function createApp(deps: AppDependencies): express.Express {
 
   const app = express();
   app.use(requestIdMiddleware);
+  app.use(accessLogMiddleware);
   app.use(express.json());
 
   app.get('/api/v1/health', healthController.getHealth);

@@ -2,11 +2,12 @@ import { AppConfig } from '../config/config';
 import { IHealthRepository } from '../repository/health.repository';
 
 export interface HealthStatus {
-  status: 'ok' | 'unavailable';
-  db: 'up' | 'down';
+  status: 'UP' | 'DOWN';
+  db: 'UP' | 'DOWN';
   app_name: string;
   version: string;
   environment: string;
+  timestamp: string;
 }
 
 export interface IHealthService {
@@ -26,11 +27,12 @@ export class HealthService implements IHealthService {
     const isDbReady = await this.healthRepo.checkConnection();
 
     return {
-      status: isDbReady ? 'ok' : 'unavailable',
-      db: isDbReady ? 'up' : 'down',
+      status: isDbReady ? 'UP' : 'DOWN',
+      db: isDbReady ? 'UP' : 'DOWN',
       app_name: this.config.appName,
       version: this.config.appVersion,
       environment: this.config.appEnv,
+      timestamp: new Date().toISOString(),
     };
   }
 }

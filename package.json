@@ -1,21 +1,23 @@
 {
   "name": "wms-inventory-api",
   "version": "1.0.0",
-  "description": "WMS Inventory Management API - Лабораторная работа №9 (Вариант №12)",
+  "description": "WMS Inventory Management API - Лабораторная работа №10 (Итоговая, Вариант №12)",
   "main": "dist/cmd/main.js",
   "scripts": {
     "dev": "tsx watch src/cmd/main.ts",
     "build": "tsc",
     "start": "node dist/cmd/main.js",
-    "test": "vitest run src/internal/service src/internal/controller",
-    "test:integration": "vitest run src/internal/repository/postgres/repo.test.ts"
+    "test": "vitest run",
+    "test:unit": "vitest run src/internal/service src/internal/controller/http.test.ts src/internal/controller/security.test.ts",
+    "test:e2e": "vitest run src/internal/controller/e2e.test.ts"
   },
   "keywords": [
     "clean-architecture",
     "layered-architecture",
+    "observability",
+    "e2e-testing",
     "jwt",
     "rbac",
-    "bcrypt",
     "wms",
     "inventory",
     "express",
