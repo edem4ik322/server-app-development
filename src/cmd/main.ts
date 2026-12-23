@@ -4,9 +4,12 @@ import { connectDatabase } from '../internal/database/postgres';
 import { HealthRepository } from '../internal/repository/health.repository';
 import { PostgresAlertRepository } from '../internal/repository/postgres/alert.repo';
 import { PostgresProductRepository } from '../internal/repository/postgres/product.repo';
+import { PostgresUserRepository } from '../internal/repository/postgres/user.repo';
 import { DefaultAlertService } from '../internal/service/alert.service';
+import { DefaultAuthService } from '../internal/service/auth.service';
 import { SystemClock } from '../internal/service/clock';
 import { HealthService } from '../internal/service/health.service';
+import { HmacJwtProvider } from '../internal/service/jwt.provider';
 import { DefaultProductService } from '../internal/service/product.service';
 
 async function bootstrap() {
@@ -30,19 +33,24 @@ async function bootstrap() {
   }
 
   const clock = new SystemClock();
+  const jwtProvider = new HmacJwtProvider(config.jwtSecret, config.jwtTtlSeconds);
 
   const healthRepository = new HealthRepository(pool);
+  const userRepository = new PostgresUserRepository(pool);
   const productRepository = new PostgresProductRepository(pool);
   const alertRepository = new PostgresAlertRepository(pool);
 
   const healthService = new HealthService(config, healthRepository);
+  const authService = new DefaultAuthService(userRepository, jwtProvider);
   const productService = new DefaultProductService(productRepository);
   const alertService = new DefaultAlertService(alertRepository, productRepository, clock);
 
   const app = createApp({
     healthService,
+    authService,
     productService,
     alertService,
+    jwtProvider,
   });
 
   const server = app.listen(config.port, () => {

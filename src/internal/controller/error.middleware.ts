@@ -4,14 +4,18 @@ import { ZodError, ZodIssue } from 'zod';
 import {
   ErrAlreadyExists,
   ErrConflict,
+  ErrForbidden,
   ErrInvalidInput,
   ErrNotFound,
+  ErrUnauthorized,
 } from '../domain/errors';
 
 export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'MALFORMED_JSON'
   | 'INVALID_INPUT'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'INTERNAL_ERROR';
@@ -136,6 +140,16 @@ export function errorHandler(
 
   if (err instanceof ErrInvalidInput) {
     sendError(res, 400, 'INVALID_INPUT', err.message);
+    return;
+  }
+
+  if (err instanceof ErrUnauthorized) {
+    sendError(res, 401, 'UNAUTHORIZED', err.message);
+    return;
+  }
+
+  if (err instanceof ErrForbidden) {
+    sendError(res, 403, 'FORBIDDEN', err.message);
     return;
   }
 

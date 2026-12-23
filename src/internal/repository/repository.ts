@@ -6,7 +6,7 @@ import {
   StockItem,
   StockTransaction,
 } from '../domain/stock';
-import { CreateUserInput, User } from '../domain/user';
+import { CreateUserInput, CreateUserWithRoleInput, User } from '../domain/user';
 import {
   CreateWarehouseInput,
   UpdateWarehouseInput,
@@ -15,6 +15,7 @@ import {
 
 export interface UserRepository {
   create(input: CreateUserInput): Promise<User>;
+  createWithRoleCode(input: CreateUserWithRoleInput): Promise<User>;
   getById(id: string): Promise<User>;
   getByEmail(email: string): Promise<User>;
   list(limit: number, offset: number): Promise<User[]>;

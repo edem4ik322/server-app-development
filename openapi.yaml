@@ -27,6 +27,45 @@ tags:
     description: Контроль дефицитных позиций и предупреждения о низком остатке
 
 paths:
+  /auth/register:
+    post:
+      tags:
+        - Аутентификация
+      summary: Регистрация нового сотрудника
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Ошибка валидации входных данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Пользователь с таким email уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /auth/login:
     post:
       tags:
@@ -113,6 +152,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Внутренняя ошибка сервера
           content:
@@ -178,6 +223,8 @@ paths:
         - Каталог товаров
       summary: Получение товара по ID
       operationId: getProductById
+      security:
+        - BearerAuth: []
       parameters:
         - name: id
           in: path
@@ -194,6 +241,12 @@ paths:
                 $ref: '#/components/schemas/ProductResponse'
         '400':
           description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
           content:
             application/json:
               schema:
@@ -215,6 +268,8 @@ paths:
         - Каталог товаров
       summary: Полное обновление товара
       operationId: updateProduct
+      security:
+        - BearerAuth: []
       parameters:
         - name: id
           in: path
@@ -237,6 +292,18 @@ paths:
                 $ref: '#/components/schemas/ProductResponse'
         '400':
           description: Некорректные входные данные
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Доступ запрещен (требуется роль ADMIN)
           content:
             application/json:
               schema:
@@ -264,6 +331,8 @@ paths:
         - Каталог товаров
       summary: Удаление товара
       operationId: deleteProduct
+      security:
+        - BearerAuth: []
       parameters:
         - name: id
           in: path
@@ -276,6 +345,18 @@ paths:
           description: Товар удален
         '400':
           description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Доступ запрещен (требуется роль ADMIN)
           content:
             application/json:
               schema:
@@ -504,6 +585,8 @@ paths:
         - Алерты и Закупки
       summary: Создание алерта дефицита товара
       operationId: createAlert
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
@@ -519,6 +602,12 @@ paths:
                 $ref: '#/components/schemas/AlertResponse'
         '400':
           description: Нарушено бизнес-правило
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
           content:
             application/json:
               schema:
@@ -548,6 +637,8 @@ paths:
         - Алерты и Закупки
       summary: Получение алерта по ID
       operationId: getAlertById
+      security:
+        - BearerAuth: []
       parameters:
         - name: id
           in: path
@@ -564,6 +655,18 @@ paths:
                 $ref: '#/components/schemas/AlertResponse'
         '400':
           description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Доступ к чужому алерту запрещен
           content:
             application/json:
               schema:
@@ -587,6 +690,8 @@ paths:
         - Алерты и Закупки
       summary: Закрытие алерта дефицита
       operationId: resolveAlert
+      security:
+        - BearerAuth: []
       parameters:
         - name: id
           in: path
@@ -603,6 +708,18 @@ paths:
                 $ref: '#/components/schemas/AlertResponse'
         '400':
           description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Требуется аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Доступ к чужому алерту запрещен
           content:
             application/json:
               schema:
@@ -700,6 +817,8 @@ components:
             - VALIDATION_ERROR
             - MALFORMED_JSON
             - INVALID_INPUT
+            - UNAUTHORIZED
+            - FORBIDDEN
             - NOT_FOUND
             - CONFLICT
             - INTERNAL_ERROR
@@ -728,6 +847,26 @@ components:
         error:
           $ref: '#/components/schemas/ErrorBody'
 
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: storekeeper@warehouse.ru
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          example: Password123!
+        full_name:
+          type: string
+          example: Петров Петр
+
     LoginRequest:
       type: object
       required:
@@ -746,23 +885,20 @@ components:
     AuthTokenResponse:
       type: object
       required:
-        - access_token
-        - token_type
-        - expires_in
-        - user
+        - accessToken
+        - tokenType
+        - expiresIn
       properties:
-        access_token:
+        accessToken:
           type: string
           example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-        token_type:
+        tokenType:
           type: string
           example: Bearer
-        expires_in:
+        expiresIn:
           type: integer
           example: 3600
           description: Время жизни токена в секундах
-        user:
-          $ref: '#/components/schemas/UserResponse'
 
     UserResponse:
       type: object

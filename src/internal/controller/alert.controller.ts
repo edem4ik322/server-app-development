@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { AlertService } from '../service/alert.service';
+import { AuthClaims } from '../service/jwt.provider';
 import {
   CreateAlertRequestSchema,
   toAlertResponse,
@@ -12,11 +13,15 @@ export class AlertController {
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const dto = CreateAlertRequestSchema.parse(req.body);
-      const created = await this.alertService.create({
-        productId: dto.product_id,
-        currentQty: dto.current_qty,
-        observedAt: dto.observed_at ? new Date(dto.observed_at) : undefined,
-      });
+      const actor = res.locals.currentUser as AuthClaims;
+      const created = await this.alertService.create(
+        {
+          productId: dto.product_id,
+          currentQty: dto.current_qty,
+          observedAt: dto.observed_at ? new Date(dto.observed_at) : undefined,
+        },
+        actor
+      );
       res
         .status(201)
         .location(`/api/v1/alerts/${created.id}`)
@@ -29,7 +34,8 @@ export class AlertController {
   getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { id } = UuidParamSchema.parse(req.params);
-      const alert = await this.alertService.getById(id);
+      const actor = res.locals.currentUser as AuthClaims;
+      const alert = await this.alertService.getById(id, actor);
       res.status(200).json(toAlertResponse(alert));
     } catch (err) {
       next(err);
@@ -39,7 +45,8 @@ export class AlertController {
   resolve = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { id } = UuidParamSchema.parse(req.params);
-      const alert = await this.alertService.resolve(id);
+      const actor = res.locals.currentUser as AuthClaims;
+      const alert = await this.alertService.resolve(id, actor);
       res.status(200).json(toAlertResponse(alert));
     } catch (err) {
       next(err);

@@ -14,6 +14,8 @@ export interface AppConfig {
   dbPassword: string;
   dbName: string;
   dbMaxConns: number;
+  jwtSecret: string;
+  jwtTtlSeconds: number;
 }
 
 function getEnv(key: string, fallback: string): string {
@@ -30,7 +32,13 @@ function parsePositiveInt(key: string, rawValue: string): number {
 }
 
 export function loadConfig(): AppConfig {
-  const requiredKeys = ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'] as const;
+  const requiredKeys = [
+    'DB_HOST',
+    'DB_USER',
+    'DB_PASSWORD',
+    'DB_NAME',
+    'JWT_SECRET',
+  ] as const;
 
   for (const key of requiredKeys) {
     const value = process.env[key];
@@ -50,5 +58,7 @@ export function loadConfig(): AppConfig {
     dbPassword: process.env.DB_PASSWORD!.trim(),
     dbName: process.env.DB_NAME!.trim(),
     dbMaxConns: parsePositiveInt('DB_MAX_CONNS', getEnv('DB_MAX_CONNS', '10')),
+    jwtSecret: process.env.JWT_SECRET!.trim(),
+    jwtTtlSeconds: parsePositiveInt('JWT_TTL', getEnv('JWT_TTL', '3600')),
   };
 }

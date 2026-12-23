@@ -1,6 +1,30 @@
 import { z } from 'zod';
 import { ReorderAlert } from '../domain/alert';
 import { Product } from '../domain/product';
+import { User } from '../domain/user';
+
+export const RegisterRequestSchema = z
+  .object({
+    email: z.string().trim().email('must be a valid email').max(255),
+    password: z
+      .string()
+      .min(8, 'must be between 8 and 72 characters')
+      .max(72, 'must be between 8 and 72 characters'),
+    full_name: z
+      .string()
+      .trim()
+      .min(2, 'must be between 2 and 150 characters')
+      .max(150, 'must be between 2 and 150 characters')
+      .optional(),
+  })
+  .strict();
+
+export const LoginRequestSchema = z
+  .object({
+    email: z.string().trim().email('must be a valid email').max(255),
+    password: z.string().min(1, 'must not be blank').max(72),
+  })
+  .strict();
 
 export const ProductRequestSchema = z
   .object({
@@ -89,6 +113,14 @@ export const ListQuerySchema = z.object({
   offset: queryIntSchema(0, 0),
 });
 
+export interface UserResponse {
+  id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  created_at: string;
+}
+
 export interface ProductResponse {
   id: string;
   sku: string;
@@ -111,7 +143,18 @@ export interface AlertResponse {
   current_qty: number;
   min_qty: number;
   status: string;
+  created_by: string | null;
   created_at: string;
+}
+
+export function toUserResponse(user: User): UserResponse {
+  return {
+    id: user.id,
+    email: user.email,
+    full_name: user.fullName,
+    role: user.roleCode ?? 'STOREKEEPER',
+    created_at: user.createdAt.toISOString(),
+  };
 }
 
 export function toProductResponse(product: Product): ProductResponse {
@@ -133,6 +176,7 @@ export function toAlertResponse(alert: ReorderAlert): AlertResponse {
     current_qty: alert.currentQty,
     min_qty: alert.minQty,
     status: alert.status,
+    created_by: alert.createdBy,
     created_at: alert.createdAt.toISOString(),
   };
 }

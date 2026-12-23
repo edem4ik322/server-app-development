@@ -31,3 +31,15 @@ export class ErrInvalidInput extends DomainError {
     super('INVALID_INPUT', message, options);
   }
 }
+
+export class ErrUnauthorized extends DomainError {
+  constructor(message = 'unauthorized', options?: ErrorOptions) {
+    super('UNAUTHORIZED', message, options);
+  }
+}
+
+export class ErrForbidden extends DomainError {
+  constructor(message = 'forbidden', options?: ErrorOptions) {
+    super('FORBIDDEN', message, options);
+  }
+}

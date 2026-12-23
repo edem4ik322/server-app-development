@@ -2,9 +2,17 @@ import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { ErrInvalidInput, ErrNotFound } from '../domain/errors';
 import { AlertService } from '../service/alert.service';
+import { AuthService } from '../service/auth.service';
 import { IHealthService } from '../service/health.service';
+import { HmacJwtProvider } from '../service/jwt.provider';
 import { ProductService } from '../service/product.service';
 import { createApp } from './app';
+
+const jwtProvider = new HmacJwtProvider('test-secret-key', 3600);
+const adminToken = jwtProvider.generateToken(
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'ADMIN'
+);
 
 function makeServices(overrides?: {
   productService?: Partial<ProductService>;
@@ -18,6 +26,11 @@ function makeServices(overrides?: {
       version: '1.0.0',
       environment: 'test',
     })),
+  };
+
+  const authService: AuthService = {
+    register: vi.fn(),
+    login: vi.fn(),
   };
 
   const productService: ProductService = {
@@ -36,7 +49,7 @@ function makeServices(overrides?: {
     ...overrides?.alertService,
   };
 
-  return { healthService, productService, alertService };
+  return { healthService, authService, productService, alertService, jwtProvider };
 }
 
 describe('HTTP validation and centralized error handling', () => {
@@ -44,13 +57,16 @@ describe('HTTP validation and centralized error handling', () => {
     const services = makeServices();
     const app = createApp(services);
 
-    const res = await request(app).post('/api/v1/products').send({
-      sku: '',
-      name: '',
-      category_id: 'not-a-uuid',
-      min_stock_level: -5,
-      unit_of_measure: '',
-    });
+    const res = await request(app)
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: '',
+        name: '',
+        category_id: 'not-a-uuid',
+        min_stock_level: -5,
+        unit_of_measure: '',
+      });
 
     expect(res.status).toBe(400);
     expect(res.headers['x-request-id']).toBeTruthy();
@@ -73,12 +89,15 @@ describe('HTTP validation and centralized error handling', () => {
     const services = makeServices();
     const app = createApp(services);
 
-    const res = await request(app).post('/api/v1/alerts').send({
-      product_id: '11111111-1111-1111-1111-111111111111',
-      current_qty: 3,
-      observed_at: '2026-12-16T12:00:00Z',
-      reorder_by: '2026-12-16T10:00:00Z',
-    });
+    const res = await request(app)
+      .post('/api/v1/alerts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        product_id: '11111111-1111-1111-1111-111111111111',
+        current_qty: 3,
+        observed_at: '2026-12-16T12:00:00Z',
+        reorder_by: '2026-12-16T10:00:00Z',
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -89,14 +108,17 @@ describe('HTTP validation and centralized error handling', () => {
   it('returns 400 MALFORMED_JSON on unknown fields and invalid JSON syntax', async () => {
     const app = createApp(makeServices());
 
-    const unknownRes = await request(app).post('/api/v1/products').send({
-      sku: 'SKU-1',
-      name: 'Hammer',
-      category_id: '11111111-1111-1111-1111-111111111111',
-      min_stock_level: 5,
-      unit_of_measure: 'pcs',
-      role: 'admin',
-    });
+    const unknownRes = await request(app)
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: 'SKU-1',
+        name: 'Hammer',
+        category_id: '11111111-1111-1111-1111-111111111111',
+        min_stock_level: 5,
+        unit_of_measure: 'pcs',
+        role: 'admin',
+      });
 
     expect(unknownRes.status).toBe(400);
     expect(unknownRes.body.error.code).toBe('MALFORMED_JSON');
@@ -107,6 +129,7 @@ describe('HTTP validation and centralized error handling', () => {
 
     const syntaxRes = await request(app)
       .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
       .set('Content-Type', 'application/json')
       .send('{"sku":');
 
@@ -117,12 +140,16 @@ describe('HTTP validation and centralized error handling', () => {
   it('returns 400 VALIDATION_ERROR for out-of-range limit and malformed path id', async () => {
     const app = createApp(makeServices());
 
-    const limitRes = await request(app).get('/api/v1/products?limit=1000');
+    const limitRes = await request(app)
+      .get('/api/v1/products?limit=1000')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(limitRes.status).toBe(400);
     expect(limitRes.body.error.code).toBe('VALIDATION_ERROR');
     expect(limitRes.body.error.details[0].field).toBe('limit');
 
-    const idRes = await request(app).get('/api/v1/products/abc');
+    const idRes = await request(app)
+      .get('/api/v1/products/abc')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(idRes.status).toBe(400);
     expect(idRes.body.error.code).toBe('VALIDATION_ERROR');
     expect(idRes.body.error.details[0].field).toBe('id');
@@ -139,10 +166,13 @@ describe('HTTP validation and centralized error handling', () => {
       })
     );
 
-    const res = await request(app).post('/api/v1/alerts').send({
-      product_id: '11111111-1111-1111-1111-111111111111',
-      current_qty: 25,
-    });
+    const res = await request(app)
+      .post('/api/v1/alerts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        product_id: '11111111-1111-1111-1111-111111111111',
+        current_qty: 25,
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('INVALID_INPUT');
@@ -159,9 +189,9 @@ describe('HTTP validation and centralized error handling', () => {
       })
     );
 
-    const res = await request(app).get(
-      '/api/v1/products/11111111-1111-1111-1111-111111111111'
-    );
+    const res = await request(app)
+      .get('/api/v1/products/11111111-1111-1111-1111-111111111111')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
 
@@ -182,9 +212,9 @@ describe('HTTP validation and centralized error handling', () => {
       })
     );
 
-    const res = await request(app).get(
-      '/api/v1/products/11111111-1111-1111-1111-111111111111'
-    );
+    const res = await request(app)
+      .get('/api/v1/products/11111111-1111-1111-1111-111111111111')
+      .set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(500);
     expect(res.headers['x-request-id']).toBeTruthy();

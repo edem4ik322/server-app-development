@@ -6,6 +6,7 @@ export interface ReorderAlert {
   currentQty: number;
   minQty: number;
   status: AlertStatus;
+  createdBy: string | null;
   createdAt: Date;
 }
 
@@ -14,4 +15,5 @@ export interface CreateAlertRecordInput {
   currentQty: number;
   minQty: number;
   status: AlertStatus;
+  createdBy: string;
 }
