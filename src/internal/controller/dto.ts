@@ -1,7 +1,93 @@
+import { z } from 'zod';
 import { ReorderAlert } from '../domain/alert';
-import { ErrInvalidInput } from '../domain/errors';
-import { CreateProductInput, Product } from '../domain/product';
-import { CreateAlertInput } from '../service/alert.service';
+import { Product } from '../domain/product';
+
+export const ProductRequestSchema = z
+  .object({
+    sku: z
+      .string()
+      .trim()
+      .min(2, 'must be between 2 and 64 characters')
+      .max(64, 'must be between 2 and 64 characters'),
+    name: z
+      .string()
+      .trim()
+      .min(2, 'must be between 2 and 255 characters')
+      .max(255, 'must be between 2 and 255 characters'),
+    category_id: z.string().uuid('must be a valid UUID'),
+    min_stock_level: z
+      .number()
+      .int('must be an integer')
+      .min(0, 'must be greater than or equal to 0')
+      .max(1000000, 'must be less than or equal to 1000000'),
+    unit_of_measure: z
+      .string()
+      .trim()
+      .min(1, 'must not be blank')
+      .max(20, 'must be at most 20 characters'),
+  })
+  .strict();
+
+export const CreateAlertRequestSchema = z
+  .object({
+    product_id: z.string().uuid('must be a valid UUID'),
+    current_qty: z
+      .number()
+      .int('must be an integer')
+      .min(0, 'must be greater than or equal to 0')
+      .max(1000000, 'must be less than or equal to 1000000'),
+    observed_at: z
+      .string()
+      .datetime({ offset: true, message: 'must be a valid ISO 8601 datetime' })
+      .optional(),
+    reorder_by: z
+      .string()
+      .datetime({ offset: true, message: 'must be a valid ISO 8601 datetime' })
+      .optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.observed_at && data.reorder_by) {
+      if (new Date(data.reorder_by).getTime() <= new Date(data.observed_at).getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['reorder_by'],
+          message: 'must be later than observed_at',
+        });
+      }
+    }
+  });
+
+export const UuidParamSchema = z.object({
+  id: z.string().uuid('must be a valid UUID'),
+});
+
+function queryIntSchema(defaultVal: number, min: number, max?: number) {
+  let numSchema = z.number().int('must be an integer').min(min, `must be at least ${min}`);
+  if (max !== undefined) {
+    numSchema = numSchema.max(max, `must be at most ${max}`);
+  }
+  return z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v === '') {
+        return defaultVal;
+      }
+      const n = Number(v);
+      if (!Number.isInteger(n)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'must be an integer' });
+        return z.NEVER;
+      }
+      return n;
+    })
+    .pipe(numSchema);
+}
+
+export const ListQuerySchema = z.object({
+  limit: queryIntSchema(20, 1, 100),
+  offset: queryIntSchema(0, 0),
+});
 
 export interface ProductResponse {
   id: string;
@@ -28,12 +114,6 @@ export interface AlertResponse {
   created_at: string;
 }
 
-export interface ErrorResponse {
-  code: string;
-  message: string;
-  timestamp: string;
-}
-
 export function toProductResponse(product: Product): ProductResponse {
   return {
     id: product.id,
@@ -55,74 +135,4 @@ export function toAlertResponse(alert: ReorderAlert): AlertResponse {
     status: alert.status,
     created_at: alert.createdAt.toISOString(),
   };
-}
-
-export function parseProductBody(body: unknown): CreateProductInput {
-  if (typeof body !== 'object' || body === null) {
-    throw new ErrInvalidInput('request body must be a JSON object');
-  }
-  const b = body as Record<string, unknown>;
-
-  if (typeof b.sku !== 'string') {
-    throw new ErrInvalidInput('sku must be a string');
-  }
-  if (typeof b.name !== 'string') {
-    throw new ErrInvalidInput('name must be a string');
-  }
-  if (typeof b.category_id !== 'string') {
-    throw new ErrInvalidInput('category_id must be a string');
-  }
-  if (typeof b.unit_of_measure !== 'string') {
-    throw new ErrInvalidInput('unit_of_measure must be a string');
-  }
-  if (typeof b.min_stock_level !== 'number' || Number.isNaN(b.min_stock_level)) {
-    throw new ErrInvalidInput('min_stock_level must be a number');
-  }
-
-  return {
-    sku: b.sku,
-    name: b.name,
-    categoryId: b.category_id,
-    minStockLevel: b.min_stock_level,
-    unitOfMeasure: b.unit_of_measure,
-  };
-}
-
-export function parseAlertBody(body: unknown): CreateAlertInput {
-  if (typeof body !== 'object' || body === null) {
-    throw new ErrInvalidInput('request body must be a JSON object');
-  }
-  const b = body as Record<string, unknown>;
-
-  if (typeof b.product_id !== 'string') {
-    throw new ErrInvalidInput('product_id must be a string');
-  }
-  if (typeof b.current_qty !== 'number' || Number.isNaN(b.current_qty)) {
-    throw new ErrInvalidInput('current_qty must be a number');
-  }
-
-  let observedAt: Date | undefined;
-  if (b.observed_at !== undefined) {
-    if (typeof b.observed_at !== 'string') {
-      throw new ErrInvalidInput('observed_at must be an ISO date string');
-    }
-    observedAt = new Date(b.observed_at);
-  }
-
-  return {
-    productId: b.product_id,
-    currentQty: b.current_qty,
-    observedAt,
-  };
-}
-
-export function parseQueryInt(raw: unknown, fallback: number): number {
-  if (raw === undefined || raw === '') {
-    return fallback;
-  }
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed)) {
-    throw new ErrInvalidInput('query parameter must be an integer');
-  }
-  return parsed;
 }

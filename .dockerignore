@@ -11,6 +11,7 @@ __pycache__/
 .vscode/
 README.md
 ARCHITECTURE.md
+EXPLANATION.md
 openapi.yaml
 diagrams/
 migrations/

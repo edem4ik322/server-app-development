@@ -53,13 +53,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '401':
           description: Неверный email или пароль
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
 
   /products:
     get:
@@ -107,12 +107,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProductListResponse'
-        '401':
-          description: Требуется авторизация
+        '400':
+          description: Ошибка валидации параметров запроса
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
     post:
       tags:
@@ -140,25 +146,31 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '401':
           description: Требуется авторизация
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '403':
           description: Доступ запрещен (требуется роль ADMIN)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Товар с таким артикулом (SKU) уже существует
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /products/{id}:
     get:
@@ -185,13 +197,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Товар не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     put:
       tags:
         - Каталог товаров
@@ -222,19 +240,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Товар не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Конфликт уникальности SKU
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     delete:
       tags:
         - Каталог товаров
@@ -250,18 +274,30 @@ paths:
       responses:
         '204':
           description: Товар удален
+        '400':
+          description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Товар не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Товар используется в связанных таблицах
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /products/{id}/threshold:
     patch:
@@ -298,25 +334,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '401':
           description: Требуется авторизация
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '403':
           description: Доступ запрещен (требуется роль PROCUREMENT_ANALYST или ADMIN)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Товар с указанным ID не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
 
   /warehouses/{warehouse_id}/stock:
     get:
@@ -354,13 +390,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Склад с указанным ID не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
 
   /warehouses/{id}:
     delete:
@@ -387,25 +423,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '403':
           description: Доступ запрещен (требуется роль ADMIN)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Склад не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Невозможно удалить склад с активными остатками товаров
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
 
   /stock/transactions:
     post:
@@ -436,31 +472,31 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '401':
           description: Требуется авторизация
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '403':
           description: Доступ запрещен (требуется роль STOREKEEPER)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Указанный товар или склад не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Ошибка дефицита — попытка списать больше остатка (защита от отрицательного баланса)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
 
   /alerts:
     post:
@@ -486,19 +522,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '404':
           description: Товар не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Для товара уже существует активный алерт
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /alerts/{id}:
     get:
@@ -520,12 +562,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AlertResponse'
+        '400':
+          description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Алерт не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /alerts/{id}/resolve:
     post:
@@ -547,18 +601,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AlertResponse'
+        '400':
+          description: Некорректный формат ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Алерт не найден
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '409':
           description: Алерт уже закрыт
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /alerts/low-stock:
     get:
@@ -590,13 +656,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
         '403':
           description: Доступ запрещен (требуется роль PROCUREMENT_ANALYST или ADMIN)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/Error'
 
 components:
   securitySchemes:
@@ -607,33 +673,60 @@ components:
       description: Передавайте токен в заголовке Authorization в формате `Bearer <JWT_TOKEN>`
 
   schemas:
-    ErrorResponse:
+    FieldIssue:
+      type: object
+      required:
+        - field
+        - issue
+      properties:
+        field:
+          type: string
+          example: min_stock_level
+        issue:
+          type: string
+          example: must be greater than or equal to 0
+
+    ErrorBody:
       type: object
       required:
         - code
         - message
+        - requestId
         - timestamp
       properties:
         code:
           type: string
-          example: INSUFFICIENT_STOCK
-          description: Строковый код бизнес-ошибки
+          enum:
+            - VALIDATION_ERROR
+            - MALFORMED_JSON
+            - INVALID_INPUT
+            - NOT_FOUND
+            - CONFLICT
+            - INTERNAL_ERROR
+          example: VALIDATION_ERROR
         message:
           type: string
-          example: Недостаточно товара на складе для выполнения списания
-          description: Понятное текстовое описание ошибки
-        timestamp:
-          type: string
-          format: date-time
-          example: '2026-10-07T22:30:00Z'
+          example: request validation failed
         details:
           type: array
           items:
-            type: string
-          example:
-            - "Текущий остаток: 3 шт."
-            - "Запрошено к списанию: 10 шт."
-          description: Дополнительные пояснения к ошибке
+            $ref: '#/components/schemas/FieldIssue'
+        requestId:
+          type: string
+          format: uuid
+          example: 946e6624-40bc-4e56-abe0-5ddc60f16423
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-16T13:44:07Z'
+
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
 
     LoginRequest:
       type: object
@@ -803,6 +896,9 @@ components:
           minimum: 0
           example: 3
         observed_at:
+          type: string
+          format: date-time
+        reorder_by:
           type: string
           format: date-time
 
